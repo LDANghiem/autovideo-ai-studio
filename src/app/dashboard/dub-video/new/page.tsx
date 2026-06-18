@@ -286,9 +286,15 @@ export default function DubVideoNewPage() {
   const [voiceId, setVoiceId] = useState("");
   const [captionConfig, setCaptionConfig] = useState<CaptionConfig>({ style: "classic", position: "bottom" });
   const [keepOriginal, setKeepOriginal] = useState(false);
-  const [originalVolume, setOriginalVolume] = useState(0.15);
+  const [originalVolume, setOriginalVolume] = useState(0.08);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  // 🆕 VC3 — cloned voice (Studio-tier users only)
+  const [clonedVoice, setClonedVoice] = useState<{
+    voice_id: string;
+    voice_name: string;
+  } | null>(null);
 
   // Focus tracking for inputs
   const [urlFocused, setUrlFocused] = useState(false);
@@ -313,6 +319,31 @@ export default function DubVideoNewPage() {
     if (lang && lang.voices.length > 0 && !voiceId) {
       setVoiceId(lang.voices[0].id);
     }
+  }, []);
+
+  // 🆕 VC3 — fetch user's cloned voice (Studio only; backend gates this)
+  useEffect(() => {
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        if (!token) return;
+
+        const res = await fetch("/api/voice-clone/delete", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.has_cloned_voice && data.voice_id) {
+          setClonedVoice({
+            voice_id: data.voice_id,
+            voice_name: data.voice_name || "My Voice",
+          });
+        }
+      } catch {
+        // silent — no cloned voice is the normal state
+      }
+    })();
   }, []);
 
   /* ── YouTube preview fetch ───────────────────────────────── */
@@ -926,8 +957,48 @@ export default function DubVideoNewPage() {
             style={labelStyle}
           >
             Voice — {selectedLang.flag} {voices.length} {selectedLang.name} narrator{voices.length > 1 ? "s" : ""}
+            {clonedVoice && (
+              <span className="ml-2 normal-case tracking-normal" style={{ color: CORAL_SOFT, fontWeight: 600 }}>
+                + your cloned voice
+              </span>
+            )}
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {/* 🆕 VC3 — cloned voice tile (Studio + has-clone only) */}
+            {clonedVoice && (() => {
+              const isSelected = voiceId === clonedVoice.voice_id;
+              return (
+                <button
+                  key={clonedVoice.voice_id}
+                  onClick={() => setVoiceId(clonedVoice.voice_id)}
+                  className="p-3 rounded-lg text-left transition-all duration-200"
+                  style={{
+                    border: isSelected
+                      ? `1px solid ${CORAL}`
+                      : "1px solid rgba(255,169,77,0.4)",
+                    background: isSelected
+                      ? "rgba(255,107,90,0.15)"
+                      : "linear-gradient(135deg, rgba(255,107,90,0.08), rgba(255,169,77,0.06))",
+                    boxShadow: isSelected
+                      ? "0 4px 16px -4px rgba(255,107,90,0.45)"
+                      : "0 2px 10px -4px rgba(255,169,77,0.3)",
+                  }}
+                >
+                  <div
+                    className="font-semibold text-sm flex items-center gap-1"
+                    style={{
+                      color: isSelected ? CORAL_SOFT : "#F5F2ED",
+                      fontFamily: "'Space Grotesk', system-ui, sans-serif",
+                    }}
+                  >
+                    ⭐ {clonedVoice.voice_name}
+                  </div>
+                  <div className="text-xs mt-0.5" style={{ color: isSelected ? "rgba(255,139,122,0.85)" : AMBER }}>
+                    Your cloned voice
+                  </div>
+                </button>
+              );
+            })()}
             {voices.map((voice) => {
               const isSelected = voiceId === voice.id;
               return (

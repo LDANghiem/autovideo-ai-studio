@@ -38,6 +38,9 @@ export default function VoiceCloneStudio() {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [voiceName, setVoiceName] = useState("");
 
+  // 🆕 Consent gate (legal/ToS requirement — ElevenLabs requires explicit consent)
+  const [consentConfirmed, setConsentConfirmed] = useState(false);
+
   // Upload state
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [mode, setMode] = useState<"record" | "upload">("record");
@@ -169,6 +172,12 @@ export default function VoiceCloneStudio() {
       return;
     }
 
+    // 🆕 Consent gate — must be explicitly confirmed before cloning
+    if (!consentConfirmed) {
+      setErrorMsg("Please confirm you have the right to clone this voice before continuing.");
+      return;
+    }
+
     setStatus("cloning");
     setErrorMsg("");
 
@@ -183,6 +192,8 @@ export default function VoiceCloneStudio() {
       form.append("audio", fileToUpload, fileToUpload.name || "voice_sample.webm");
       form.append("voice_name", name);
       form.append("voice_description", "Cloned via AutoVideo AI Studio");
+      // 🆕 Consent flag for server-side verification + logging
+      form.append("consent_confirmed", "true");
 
       const res = await fetch("/api/voice-clone/create", {
         method: "POST",
@@ -245,6 +256,7 @@ export default function VoiceCloneStudio() {
     setRecordingSeconds(0);
     setStatus("idle");
     setErrorMsg("");
+    setConsentConfirmed(false); // 🆕 fresh sample = fresh consent
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -584,6 +596,36 @@ export default function VoiceCloneStudio() {
                     caretColor: "#a78bfa",
                   }}
                 />
+              </motion.div>
+            )}
+
+            {/* 🆕 Consent gate — required for ElevenLabs ToS + global voice-cloning laws */}
+            {status === "recorded" && (
+              <motion.div
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="rounded-xl px-4 py-3"
+                style={{
+                  background: "rgba(245,158,11,0.06)",
+                  border: "1px solid rgba(245,158,11,0.2)",
+                }}
+              >
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consentConfirmed}
+                    onChange={(e) => setConsentConfirmed(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded cursor-pointer accent-amber-400 flex-shrink-0"
+                  />
+                  <div className="flex-1">
+                    <p className="text-xs font-medium" style={{ color: "#F5F2ED" }}>
+                      I confirm this is my own voice, or I have written permission from the voice's owner to clone it.
+                    </p>
+                    <p className="text-[10px] mt-1 leading-relaxed" style={{ color: "#8B8794" }}>
+                      Cloning someone else's voice without permission violates ElevenLabs' terms and may be illegal under laws like the EU AI Act and the Tennessee ELVIS Act.
+                    </p>
+                  </div>
+                </label>
               </motion.div>
             )}
 

@@ -967,11 +967,45 @@ async function dubStep4b_SyncCaptions(projectId, narrationFile, translatedSegmen
   const langCode = targetLanguageCode || "vi";
   console.log("[dub] re-transcribing narration with Whisper for synced captions (lang:", langCode, ")...");
 
-  const audioBuffer = fs.readFileSync(narrationFile);
-  const blob = new Blob([audioBuffer], { type: "audio/wav" });
+  // Log the WAV duration for reference.
+  try {
+    const { stdout: narrDur } = await execAsync(
+      `ffprobe -v error -show_entries format=duration -of csv=p=0 "${narrationFile}"`
+    );
+    console.log(`[dub] narration duration: ${parseFloat(narrDur).toFixed(3)}s`);
+  } catch {}
+
+  // 🆕 Issue A fix — Whisper's upload limit is 25 MB. A 5+ minute WAV exceeds it and
+  // the request fails silently, causing captions to fall back to English source timings
+  // (the root cause of the drift users see on long dubs). Convert to MP3 first: same
+  // transcription accuracy, ~5x smaller, keeps us well under the limit for dubs up to ~40 min.
+  const whisperMp3 = path.join(path.dirname(narrationFile), "whisper-input.mp3");
+  try {
+    await execAsync(
+      `ffmpeg -i "${narrationFile}" -c:a libmp3lame -b:a 128k -y "${whisperMp3}"`
+    );
+  } catch (encErr) {
+    console.warn("[dub] ⚠️ failed to encode narration MP3 for Whisper — captions will use original (English) timestamps, expect drift on long dubs:", encErr?.message?.slice(0, 200));
+    return translatedSegments;
+  }
+
+  const whisperStat = fs.statSync(whisperMp3);
+  const whisperMB = (whisperStat.size / 1024 / 1024).toFixed(2);
+  console.log(`[dub] Whisper upload: ${whisperMB} MB (25 MB limit)`);
+
+  // Safety net: if the MP3 is somehow still over the limit (very long dubs), warn and skip
+  // gracefully rather than sending a doomed request.
+  if (whisperStat.size > 25 * 1024 * 1024) {
+    console.warn(`[dub] ⚠️ narration MP3 is ${whisperMB} MB, exceeds Whisper 25 MB limit — captions will use original (English) timestamps, expect drift on long dubs`);
+    try { fs.unlinkSync(whisperMp3); } catch {}
+    return translatedSegments;
+  }
+
+  const audioBuffer = fs.readFileSync(whisperMp3);
+  const blob = new Blob([audioBuffer], { type: "audio/mpeg" });
 
   const fd = new FormData();
-  fd.append("file", blob, "narration.wav");
+  fd.append("file", blob, "narration.mp3");
   fd.append("model", "whisper-1");
   fd.append("response_format", "verbose_json");
   fd.append("timestamp_granularities[]", "segment");
@@ -983,9 +1017,14 @@ async function dubStep4b_SyncCaptions(projectId, narrationFile, translatedSegmen
     body: fd,
   });
 
+  // Clean up the temp MP3 regardless of success — we don't need it downstream.
+  try { fs.unlinkSync(whisperMp3); } catch {}
+
   if (!res.ok) {
     const errText = await res.text();
-    console.warn("[dub] Whisper re-transcription failed:", errText, "— using original timestamps");
+    // 🆕 Louder warning — silent fallback here is what caused Issue A. If this fires,
+    // captions will be timed to the ORIGINAL video, not the dubbed narration.
+    console.warn("[dub] ⚠️ Whisper re-transcription failed — captions will use original (English) timestamps, expect drift on long dubs:", errText.slice(0, 300));
     return translatedSegments;
   }
 
@@ -995,6 +1034,21 @@ async function dubStep4b_SyncCaptions(projectId, narrationFile, translatedSegmen
   if (whisperSegs.length === 0) {
     console.log("[dub] Whisper returned 0 segments — using original timestamps");
     return translatedSegments;
+  }
+
+  // 🔍 DIAGNOSTIC — Issue A investigation
+  // Log Whisper's first 3 and last 3 segments so we can see drift accumulate over time.
+  // If segment N.start reported by Whisper doesn't match where it actually lands in
+  // the audio, that's our drift.
+  console.log("[dub] 🔍 Whisper returned", whisperSegs.length, "segments. First 3:");
+  for (const s of whisperSegs.slice(0, 3)) {
+    console.log(`[dub] 🔍   [${s.start.toFixed(3)}s → ${s.end.toFixed(3)}s] "${(s.text || "").slice(0, 50)}"`);
+  }
+  if (whisperSegs.length > 6) {
+    console.log("[dub] 🔍 ... last 3 segments:");
+    for (const s of whisperSegs.slice(-3)) {
+      console.log(`[dub] 🔍   [${s.start.toFixed(3)}s → ${s.end.toFixed(3)}s] "${(s.text || "").slice(0, 50)}"`);
+    }
   }
 
   const syncedSegments = whisperSegs.map((ws, i) => ({

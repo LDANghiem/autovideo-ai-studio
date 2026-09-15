@@ -25,6 +25,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { recordPremiumVoiceUsage } from "@/lib/premiumVoiceUsage";
+
 type AnySupabaseClient = SupabaseClient<any, any, any>;
 export const runtime = "nodejs";
 
@@ -1565,9 +1567,13 @@ export async function POST(req: Request) {
       const clonedLangCode = langCode || "en";
       console.log("[tts] Using cloned voice " + userClonedVoiceId + " for lang=" + project.language);
       mp3 = await generateTtsElevenLabsRender(script!, clonedLangCode, userClonedVoiceId);
+      // 🆕 VC2 — record ElevenLabs premium voice usage
+      await recordPremiumVoiceUsage(user.id, (script || "").length);
     } else if (isNonEnglish && hasElevenLabs && langCode) {
       console.log("[tts] Using ElevenLabs default for " + project.language + " (code: " + langCode + ")");
       mp3 = await generateTtsElevenLabsRender(script!, langCode, null);
+      // 🆕 VC2 — record ElevenLabs premium voice usage
+      await recordPremiumVoiceUsage(user.id, (script || "").length);
     } else {
       console.log("[tts] Using OpenAI TTS for " + project.language);
       mp3 = await generateTtsMp3(script!, voiceId, voiceInstructions);

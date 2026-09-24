@@ -21,6 +21,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+import { recordPremiumVoiceUsage } from "@/lib/premiumVoiceUsage";
+
 export const runtime = "nodejs";
 
 // ──────────────────────────────────────────────
@@ -598,6 +600,7 @@ export async function POST(req: Request) {
       const customVoiceId = body?.elevenlabs_voice_id || null;
       const customVoiceName = body?.elevenlabs_voice_name || null;
       const result = await generateTtsElevenLabs(translatedScript, targetLang, customVoiceId);
+      await recordPremiumVoiceUsage(user.id, translatedScript.length);
       mp3 = result.mp3;
       ttsModel = result.model;
       ttsCost = result.cost;

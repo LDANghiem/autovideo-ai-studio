@@ -781,7 +781,7 @@ ${JSON.stringify(segmentsForTranslation, null, 2)}`;
 }
 
 /* ── [DUB STEP 4] Generate TTS with ElevenLabs v3 ─────────── */
-async function dubStep4_GenerateTTS(projectId, translatedSegments, voiceId, workDir, videoDurationSec, targetLanguageCode) {
+async function dubStep4_GenerateTTS(projectId, userId, translatedSegments, voiceId, workDir, videoDurationSec, targetLanguageCode) {
   await updateDubStatus(projectId, "generating_tts", 50);
 
   if (!ELEVENLABS_API_KEY) throw new Error("Missing ELEVENLABS_API_KEY");
@@ -950,7 +950,46 @@ async function dubStep4_GenerateTTS(projectId, translatedSegments, voiceId, work
 
   if (!fs.existsSync(narrationFile)) throw new Error("TTS narration file not created");
 
-  console.log("[dub] ✅ step 4 done — full-script natural narration, duration matched to video");
+   console.log(`[dub] ✅ step 4 done — full-script natural narration, duration matched to video`);
+
+  // 🆕 VC2 — record premium voice usage against user's monthly quota
+  try {
+    const totalChars = chunks.reduce((sum, c) => sum + c.length, 0);
+    if (userId && totalChars > 0) {
+      const { data: profile, error: profileErr } = await admin
+        .from("user_profiles")
+        .select("premium_voice_chars_used_this_month, premium_voice_period_start")
+        .eq("id", userId)
+        .single();
+
+      if (!profileErr && profile) {
+        const periodStart = new Date(profile.premium_voice_period_start);
+        const nowDate = new Date();
+        const daysSince = (nowDate.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24);
+        const shouldReset = daysSince >= 30;
+        const currentUsed = shouldReset ? 0 : (profile.premium_voice_chars_used_this_month ?? 0);
+        const newUsed = currentUsed + totalChars;
+
+        await admin.from("user_profiles").upsert(
+          {
+            id: userId,
+            premium_voice_chars_used_this_month: newUsed,
+            ...(shouldReset ? { premium_voice_period_start: nowDate.toISOString() } : {}),
+            updated_at: nowDate.toISOString(),
+          },
+          { onConflict: "id" }
+        );
+
+        console.log(`[dub-tts] 🎤 recorded ${totalChars} chars for user ${userId} (total this period: ${newUsed}${shouldReset ? ", period reset" : ""})`);
+      } else {
+        console.warn(`[dub-tts] could not read profile for user ${userId}:`, profileErr?.message);
+      }
+    }
+  } catch (e) {
+    // Fail-open: never let metering errors break the dub
+    console.error("[dub-tts] error recording usage:", e?.message);
+  }
+
   await updateDubStatus(projectId, "generating_tts", 65);
   return narrationFile;
 }
@@ -1651,7 +1690,7 @@ async function runDub(projectId, sourceUrl, targetLanguage, voiceId, captionStyl
       await dubStep3_Translate(projectId, segments, detectedLanguage, targetLanguage);
 
     const narrationFile =
-      await dubStep4_GenerateTTS(projectId, translatedSegments, effectiveDubVoiceId, workDir, durationSec, targetLanguageCode);
+      await dubStep4_GenerateTTS(projectId, userId, translatedSegments, effectiveDubVoiceId, workDir, durationSec, targetLanguageCode);
 
     const syncedSegments =
       await dubStep4b_SyncCaptions(projectId, narrationFile, translatedSegments, targetLanguageCode);

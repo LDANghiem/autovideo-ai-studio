@@ -35,6 +35,23 @@ import { bundle } from "@remotion/bundler";
 import { renderMedia, selectComposition } from "@remotion/renderer";
 import { parseBuffer } from "music-metadata";
 
+/* ── YouTube SABR workaround ────────────────────────────────
+   YouTube's SABR streaming (rolled out mid-2026) requires a JS runtime
+   and the ejs challenge solver. These flags make youtube-dl-exec work
+   again on real YouTube videos. Applied to every ytdlp() call via spread.
+*/
+const YTDLP_YT_OPTS = {
+  jsRuntimes: "node",
+  remoteComponents: "ejs:github",
+};
+
+// Returns a ytdlp function that uses the system yt-dlp binary when YTDLP_PATH env var is set.
+// Avoids the broken binaryPath-as-option approach; uses youtube-dl-exec's create() factory.
+async function getYtdlp() {
+  const mod = await import("youtube-dl-exec");
+  return process.env.YTDLP_PATH ? mod.create(process.env.YTDLP_PATH) : mod.default;
+}
+
 const execAsync = promisify(exec);
 // Wrapper with larger buffer for ffmpeg commands (default 1MB is too small)
 const execBig = (cmd) => execAsync(cmd, { maxBuffer: 50 * 1024 * 1024 });
@@ -571,10 +588,11 @@ async function dubStep1_Download(projectId, sourceUrl, workDir, opts = {}) {
 
   } else {
     // ═══ YOUTUBE MODE: Download via yt-dlp ═══
-    const ytdlp = (await import("youtube-dl-exec")).default;
+    const ytdlp = await getYtdlp();
 
     console.log("[dub] downloading video from YouTube...");
     await ytdlp(sourceUrl, {
+      ...YTDLP_YT_OPTS,
       format: "best[height<=720][ext=mp4]/best[height<=720]/best",
       output: videoFile,
       noPlaylist: true,
@@ -626,11 +644,15 @@ async function dubStep1_Download(projectId, sourceUrl, workDir, opts = {}) {
 
   // Get video metadata from yt-dlp (only for YouTube sources)
   let title = null;
+  let description = null;
+  let tags = null;
   if (sourceType !== "upload") {
     try {
-      const ytdlp = (await import("youtube-dl-exec")).default;
-      const info = await ytdlp(sourceUrl, { dumpSingleJson: true, noPlaylist: true });
+      const ytdlp = await getYtdlp();
+      const info = await ytdlp(sourceUrl, { ...YTDLP_YT_OPTS, dumpSingleJson: true, noPlaylist: true });
       title = info?.title || null;
+      description = info?.description || null;
+      tags = Array.isArray(info?.tags) && info.tags.length > 0 ? info.tags : null;
       durationSec = durationSec || info?.duration || null;
     } catch {}
   }
@@ -641,6 +663,8 @@ async function dubStep1_Download(projectId, sourceUrl, workDir, opts = {}) {
     .update({
       source_duration_sec: durationSec,
       ...(title ? { source_title: title } : {}),
+      ...(description ? { source_description: description } : {}),
+      ...(tags ? { source_tags: tags } : {}),
     })
     .eq("id", projectId);
 
@@ -1873,10 +1897,11 @@ async function shortsStep1_Download(projectId, sourceUrl, workDir) {
   await updateShortsStatus(projectId, "downloading", 5);
   const videoFile = path.join(workDir, "source-video.mp4");
   const audioFile = path.join(workDir, "source-audio.mp3");
-  const ytdlp = (await import("youtube-dl-exec")).default;
+  const ytdlp = await getYtdlp();
 
   console.log("[shorts] downloading video...");
   await ytdlp(sourceUrl, {
+    ...YTDLP_YT_OPTS,
     format: "best[height<=720][ext=mp4]/best[height<=720]/best",
     output: videoFile,
     noPlaylist: true,
@@ -1903,7 +1928,7 @@ async function shortsStep1_Download(projectId, sourceUrl, workDir) {
 
   let title = null, channel = null, thumbnailUrl = null;
   try {
-    const info = await ytdlp(sourceUrl, { dumpSingleJson: true, noPlaylist: true });
+    const info = await ytdlp(sourceUrl, {...YTDLP_YT_OPTS, dumpSingleJson: true, noPlaylist: true });
     title = info?.title || null;
     channel = info?.uploader || info?.channel || null;
     thumbnailUrl = info?.thumbnail || null;
@@ -2487,10 +2512,11 @@ async function repurposeStep1_Download(projectId, sourceUrl, workDir) {
   await updateRepurposeStatus(projectId, "downloading", 5);
   const videoFile = path.join(workDir, "source-video.mp4");
   const audioFile = path.join(workDir, "source-audio.mp3");
-  const ytdlp = (await import("youtube-dl-exec")).default;
+  const ytdlp = await getYtdlp();
 
   console.log("[repurpose] downloading video...");
   await ytdlp(sourceUrl, {
+    ...YTDLP_YT_OPTS,
     format: "best[height<=720][ext=mp4]/best[height<=720]/best",
     output: videoFile,
     noPlaylist: true,
@@ -2514,7 +2540,7 @@ async function repurposeStep1_Download(projectId, sourceUrl, workDir) {
 
   let title = null, channel = null, thumbnailUrl = null;
   try {
-    const info = await ytdlp(sourceUrl, { dumpSingleJson: true, noPlaylist: true });
+    const info = await ytdlp(sourceUrl, {...YTDLP_YT_OPTS, dumpSingleJson: true, noPlaylist: true });
     title = info?.title || null;
     channel = info?.uploader || info?.channel || null;
     thumbnailUrl = info?.thumbnail || null;
@@ -2888,11 +2914,12 @@ async function recreateStep1_Transcribe(projectId, sourceUrl, workDir) {
   await updateReCreateStatus(projectId, "transcribing", 5);
 
   const audioFile = path.join(workDir, "source-audio.mp3");
-  const ytdlp = (await import("youtube-dl-exec")).default;
+  const ytdlp = await getYtdlp();
 
   console.log("[recreate] downloading audio...");
   try {
     await ytdlp(sourceUrl, {
+      ...YTDLP_YT_OPTS,
       extractAudio: true,
       audioFormat: "mp3",
       audioQuality: 0,
@@ -2903,6 +2930,7 @@ async function recreateStep1_Transcribe(projectId, sourceUrl, workDir) {
     console.log("[recreate] audio-only failed, trying video...");
     const videoFile = path.join(workDir, "source-video.mp4");
     await ytdlp(sourceUrl, {
+      ...YTDLP_YT_OPTS,
       format: "best[height<=720][ext=mp4]/best[height<=720]/best",
       output: videoFile,
       noPlaylist: true,
@@ -4399,10 +4427,11 @@ app.post("/scrape-channel", async (req, res) => {
 
   try {
     // Use youtube-dl-exec (already installed, same as your other features)
-    const ytdlp = (await import("youtube-dl-exec")).default;
+    const ytdlp = await getYtdlp();
 
     // --flat-playlist with --dump-single-json gives us a list of entries
     const info = await ytdlp(channelUrl, {
+      ...YTDLP_YT_OPTS,
       flatPlaylist: true,
       dumpSingleJson: true,
       playlistEnd: 50,

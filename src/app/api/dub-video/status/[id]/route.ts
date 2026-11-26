@@ -58,6 +58,7 @@ export async function GET(
          source_language, target_language,
          voice_name, caption_style,
          video_url, srt_url, error_message,
+         translated_title, translated_description, translated_tags,
          created_at, updated_at`
       )
       .eq("id", id)

@@ -56,6 +56,9 @@ type DubProject = {
   video_url: string | null;
   srt_url: string | null;
   error_message: string | null;
+  translated_title: string | null;
+  translated_description: string | null;
+  translated_tags: string[] | null;
   created_at: string;
   updated_at: string;
 };
@@ -68,6 +71,14 @@ export default function DubVideoStatusPage() {
   const [project, setProject] = useState<DubProject | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  /* ── [MT3] Copy-to-clipboard with "✓ Copied" flash ──────── */
+  const copyToClipboard = (text: string, fieldName: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedField(fieldName);
+    setTimeout(() => setCopiedField(null), 1500);
+  };
 
   /* ── Fetch status from API (with auth token) ───────────── */
   const fetchStatus = useCallback(async () => {
@@ -474,10 +485,196 @@ export default function DubVideoStatusPage() {
                 }}
               >
                 + New Dub
-              </Link>
+                              </Link>
+              </div>
+
+              {/* ── [MT3] Translated Metadata Panel ── */}
+              {project.translated_title && (
+                <div
+                  className="mt-6 p-6 rounded-xl"
+                  style={{
+                    background: "rgba(255,255,255,0.03)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                  }}
+                >
+                  <div className="flex items-center gap-2 mb-4">
+                    <span style={{ fontSize: "1.1rem" }}>🌐</span>
+                    <h3
+                      style={{
+                        color: "#F5F2ED",
+                        fontFamily: "'Space Grotesk', system-ui, sans-serif",
+                        fontSize: "1rem",
+                        fontWeight: 600,
+                      }}
+                    >
+                      Metadata in {project.target_language}
+                    </h3>
+                  </div>
+                  <p
+                    className="mb-4"
+                    style={{
+                      color: "#8B8794",
+                      fontSize: "0.85rem",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    Copy these into YouTube Studio → Video Details → Translations → {project.target_language}
+                  </p>
+
+                  {/* Title */}
+                  <div
+                    className="mb-3 p-4 rounded-lg"
+                    style={{
+                      background: "rgba(0,0,0,0.25)",
+                      border: "1px solid rgba(255,255,255,0.05)",
+                    }}
+                  >
+                    <div className="flex justify-between items-start gap-3 mb-2">
+                      <span
+                        style={{
+                          color: "#8B8794",
+                          fontSize: "0.75rem",
+                          textTransform: "uppercase",
+                          letterSpacing: "0.05em",
+                        }}
+                      >
+                        Title
+                      </span>
+                      <button
+                        onClick={() => copyToClipboard(project.translated_title || "", "title")}
+                        className="px-3 py-1 rounded-md text-xs font-semibold transition"
+                        style={{
+                          background: copiedField === "title" ? "rgba(93,211,158,0.20)" : "rgba(255,107,90,0.12)",
+                          border: copiedField === "title" ? "1px solid rgba(93,211,158,0.5)" : "1px solid rgba(255,107,90,0.3)",
+                          color: copiedField === "title" ? "#5DD39E" : CORAL_SOFT,
+                          fontFamily: "'Space Grotesk', system-ui, sans-serif",
+                        }}
+                        onMouseEnter={(e) => { if (copiedField !== "title") e.currentTarget.style.background = "rgba(255,107,90,0.2)"; }}
+                        onMouseLeave={(e) => { if (copiedField !== "title") e.currentTarget.style.background = "rgba(255,107,90,0.12)"; }}
+                      >
+                        {copiedField === "title" ? "✓ Copied" : "Copy"}
+                      </button>
+                    </div>
+                    <p
+                      style={{
+                        color: "#F5F2ED",
+                        fontSize: "0.95rem",
+                        lineHeight: 1.4,
+                        wordBreak: "break-word",
+                      }}
+                    >
+                      {project.translated_title}
+                    </p>
+                  </div>
+
+                  {/* Description */}
+                  {project.translated_description && (
+                    <div
+                      className="mb-3 p-4 rounded-lg"
+                      style={{
+                        background: "rgba(0,0,0,0.25)",
+                        border: "1px solid rgba(255,255,255,0.05)",
+                      }}
+                    >
+                      <div className="flex justify-between items-start gap-3 mb-2">
+                        <span
+                          style={{
+                            color: "#8B8794",
+                            fontSize: "0.75rem",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.05em",
+                          }}
+                        >
+                          Description
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(project.translated_description || "", "description")}
+                          className="px-3 py-1 rounded-md text-xs font-semibold transition"
+                          style={{
+                            background: copiedField === "description" ? "rgba(93,211,158,0.20)" : "rgba(255,107,90,0.12)",
+                            border: copiedField === "description" ? "1px solid rgba(93,211,158,0.5)" : "1px solid rgba(255,107,90,0.3)",
+                            color: copiedField === "description" ? "#5DD39E" : CORAL_SOFT,
+                            fontFamily: "'Space Grotesk', system-ui, sans-serif",
+                          }}
+                          onMouseEnter={(e) => { if (copiedField !== "description") e.currentTarget.style.background = "rgba(255,107,90,0.2)"; }}
+                          onMouseLeave={(e) => { if (copiedField !== "description") e.currentTarget.style.background = "rgba(255,107,90,0.12)"; }}
+                        >
+                          {copiedField === "description" ? "✓ Copied" : "Copy"}
+                        </button>
+                      </div>
+                      <p
+                        style={{
+                          color: "#F5F2ED",
+                          fontSize: "0.9rem",
+                          lineHeight: 1.5,
+                          whiteSpace: "pre-wrap",
+                          maxHeight: "200px",
+                          overflowY: "auto",
+                        }}
+                      >
+                        {project.translated_description}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Tags */}
+                  {project.translated_tags && project.translated_tags.length > 0 && (
+                    <div
+                      className="p-4 rounded-lg"
+                      style={{
+                        background: "rgba(0,0,0,0.25)",
+                        border: "1px solid rgba(255,255,255,0.05)",
+                      }}
+                    >
+                      <div className="flex justify-between items-start gap-3 mb-2">
+                        <span
+                          style={{
+                            color: "#8B8794",
+                            fontSize: "0.75rem",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.05em",
+                          }}
+                        >
+                          Tags ({project.translated_tags.length})
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard((project.translated_tags || []).join(", "), "tags")}
+                          className="px-3 py-1 rounded-md text-xs font-semibold transition"
+                          style={{
+                            background: copiedField === "tags" ? "rgba(93,211,158,0.20)" : "rgba(255,107,90,0.12)",
+                            border: copiedField === "tags" ? "1px solid rgba(93,211,158,0.5)" : "1px solid rgba(255,107,90,0.3)",
+                            color: copiedField === "tags" ? "#5DD39E" : CORAL_SOFT,
+                            fontFamily: "'Space Grotesk', system-ui, sans-serif",
+                          }}
+                          onMouseEnter={(e) => { if (copiedField !== "tags") e.currentTarget.style.background = "rgba(255,107,90,0.2)"; }}
+                          onMouseLeave={(e) => { if (copiedField !== "tags") e.currentTarget.style.background = "rgba(255,107,90,0.12)"; }}
+                        >
+                          {copiedField === "tags" ? "✓ Copied" : "Copy"}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {project.translated_tags.map((tag, i) => (
+                          <span
+                            key={i}
+                            className="px-2 py-1 rounded"
+                            style={{
+                              background: "rgba(255,255,255,0.05)",
+                              border: "1px solid rgba(255,255,255,0.1)",
+                              color: "#F5F2ED",
+                              fontSize: "0.8rem",
+                              fontFamily: "'Space Grotesk', system-ui, sans-serif",
+                            }}
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          )}
 
         {/* ── Draft State (shouldn't normally be seen) ───── */}
         {project.status === "draft" && (

@@ -1673,7 +1673,89 @@ async function dubStep7_Upload(projectId, userId, finalOutputFile, srtFile) {
   console.log("[dub] ✅ step 7 done — video_url:", videoUrl);
   return { videoUrl, srtUrl };
 }
+/* ── [MT2] Translate dub metadata for target-language SEO ─────
+   After a dub completes, translate the source title/description/tags
+   into the target language so the dubbed video is discoverable in
+   target-language search. Fail-open: errors don't break the dub.
+*/
+async function translateDubMetadata(projectId, sourceLang, targetLang, title, description, tags) {
+  if (!OPENAI_API_KEY) {
+    console.log("[mt2] no OPENAI_API_KEY — skipping metadata translation");
+    return;
+  }
+  if (!title && !description && (!tags || tags.length === 0)) {
+    console.log("[mt2] no source metadata to translate — skipping");
+    return;
+  }
 
+  try {
+    const systemPrompt = `You translate YouTube video metadata from ${sourceLang} to ${targetLang}. Prioritize natural search terms that real ${targetLang}-speaking viewers would type to find this content, not literal word-for-word translation. For tags, keep each one as a short search term (1-4 words), not a sentence. Output valid JSON only, no commentary.`;
+
+    const userPrompt = `Translate this YouTube metadata to ${targetLang}:
+
+TITLE: ${title || "(none)"}
+DESCRIPTION: ${description || "(none)"}
+TAGS: ${JSON.stringify(tags || [])}
+
+Return JSON: { "title": "...", "description": "...", "tags": ["...", "..."] }`;
+
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        response_format: { type: "json_object" },
+        temperature: 0.3,
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      console.warn("[mt2] translation API failed:", res.status, errText.slice(0, 200));
+      return;
+    }
+
+    const json = await res.json();
+    const content = json?.choices?.[0]?.message?.content;
+    if (!content) {
+      console.warn("[mt2] translation returned empty content");
+      return;
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(content);
+    } catch (e) {
+      console.warn("[mt2] failed to parse translation JSON:", e?.message);
+      return;
+    }
+
+    const translatedTitle = typeof parsed.title === "string" ? parsed.title : null;
+    const translatedDescription = typeof parsed.description === "string" ? parsed.description : null;
+    const translatedTags = Array.isArray(parsed.tags) && parsed.tags.length > 0 ? parsed.tags : null;
+
+    await admin
+      .from("dub_projects")
+      .update({
+        ...(translatedTitle ? { translated_title: translatedTitle } : {}),
+        ...(translatedDescription ? { translated_description: translatedDescription } : {}),
+        ...(translatedTags ? { translated_tags: translatedTags } : {}),
+      })
+      .eq("id", projectId);
+
+    console.log(`[mt2] ✅ metadata translated to ${targetLang} — title: ${translatedTitle?.slice(0, 50) || "(none)"}... tags: ${translatedTags?.length || 0}`);
+  } catch (err) {
+    // Fail-open: metadata translation never breaks the dub
+    console.warn("[mt2] translation error:", err?.message || err);
+  }
+}
 /* ── Main dub orchestrator ─────────────────────────────────── */
 /* v2: Accepts opts for sourceType, startTime, endTime          */
 async function runDub(projectId, sourceUrl, targetLanguage, voiceId, captionStyle, keepOriginal, originalVolume, targetLanguageCode, opts = {}) {
@@ -1732,6 +1814,28 @@ async function runDub(projectId, sourceUrl, targetLanguage, voiceId, captionStyl
       await dubStep7_Upload(projectId, userId, watermarkedDubFile, srtFile);
 
     console.log("[dub] ✅ PIPELINE COMPLETE");
+
+  // 🆕 MT2 — translate source metadata to target language for SEO
+  // Runs after video upload so any failure doesn't block delivery
+  try {
+    const { data: proj } = await admin
+      .from("dub_projects")
+      .select("source_language, source_title, source_description, source_tags")
+      .eq("id", projectId)
+      .single();
+    if (proj) {
+      await translateDubMetadata(
+        projectId,
+        proj.source_language || "English",
+        targetLanguage,
+        proj.source_title,
+        proj.source_description,
+        proj.source_tags
+      );
+    }
+  } catch (e) {
+    console.warn("[mt2] skipped (lookup failed):", e?.message);
+  }
     return { videoUrl, srtUrl };
   } finally {
     try {

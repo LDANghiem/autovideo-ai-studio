@@ -14,9 +14,11 @@
 // Small UX upgrade: Enter key in password field submits the form.
 // ============================================================
 
+
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
 import RippleLogo from "@/components/RippleLogo";
@@ -175,7 +177,7 @@ export default function LoginPage() {
           Password
         </label>
         <input
-          className="w-full rounded-lg px-3 py-2.5 mb-6 text-sm outline-none"
+          className="w-full rounded-lg px-3 py-2.5 mb-2 text-sm outline-none"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           onFocus={() => setPasswordFocused(true)}
@@ -188,6 +190,20 @@ export default function LoginPage() {
           autoComplete="current-password"
           style={inputStyle(passwordFocused)}
         />
+
+        {/* ── Forgot password link ───────────────────── */}
+        <div className="flex justify-end mb-6">
+          <Link
+            href="/forgot-password"
+            className="text-xs hover:underline"
+            style={{
+              color: "#FF6B5A",
+              fontFamily: "'Space Grotesk', system-ui, sans-serif",
+            }}
+          >
+            Forgot password?
+          </Link>
+        </div>
 
         {/* ── Sign In CTA (coral) ────────────────────── */}
         <button
